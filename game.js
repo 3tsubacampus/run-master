@@ -467,45 +467,79 @@ async function throughBlack(r,change){
  }
  try{await fade(0,1);if(run!==r)return false;change();await fade(1,0);return run===r}finally{layer.remove()}
 }
+// Priming occurs synchronously in the departure button's user gesture.
+function primeRunAudio(r){
+ try{if(navigator.audioSession)navigator.audioSession.type="playback"}catch{}
+ try{
+  if(!actx||actx.state==="closed"||actx.state==="interrupted")actx=new (window.AudioContext||window.webkitAudioContext)();
+  const c=actx;c.resume().catch(()=>{});const source=c.createBufferSource();source.buffer=c.createBuffer(1,1,c.sampleRate);source.connect(c.destination);source.onended=()=>{try{source.disconnect()}catch{}};source.start();
+ }catch{}
+ try{
+  const m=demo||new Audio();demo=null;r.media=m;r.mediaPhase="priming";
+  r.oldMediaURL=m.src?.startsWith("blob:")?m.src:"";m.pause();m.loop=false;m.preload="auto";m.muted=true;m.volume=0;
+  if(!m.getAttribute("src")&&r.s.audio)m.src=r.s.audio;
+  if(m.getAttribute("src"))m.play().then(()=>{if(r.mediaPhase==="priming")m.pause()}).catch(()=>{});
+ }catch{}
+}
+async function prepareRunMedia(r,blob){
+ const m=r.media;if(!m)return false;
+ r.mediaPhase="ready";m.pause();
+ try{
+  r.mediaURL=URL.createObjectURL(blob);m.src=r.mediaURL;m.loop=false;m.muted=false;m.volume=clamp(Number(data.settings.volume??.8),0,1);m.preload="auto";
+  if(r.oldMediaURL){URL.revokeObjectURL(r.oldMediaURL);r.oldMediaURL=""}
+  await new Promise(resolve=>{let done=()=>{clearTimeout(timer);m.removeEventListener("loadedmetadata",done);m.removeEventListener("error",done);resolve()};let timer=setTimeout(done,3500);m.addEventListener("loadedmetadata",done);m.addEventListener("error",done);m.load();if(m.readyState>=1)done()});
+  return Number.isFinite(m.duration)&&m.duration>0&&!m.error
+ }catch{return false}
+}
+function disposeRunMedia(r){
+ if(!r)return;r.mediaPhase="closed";
+ if(r.media){try{r.media.pause();r.media.removeAttribute("src");r.media.load()}catch{}r.media=null}
+ for(const url of [r.mediaURL,r.oldMediaURL])if(url)URL.revokeObjectURL(url);
+ r.mediaURL=r.oldMediaURL="";
+}
+function chargeRun(r){
+ if(r.charged||r.opt.tutorial||r.opt.test)return true;
+ sync();if(data.stamina<10){toast("スタミナ不足");return false}
+ if(data.stamina>=maxStamina())data.last=Date.now();data.stamina-=10;data.plays++;data.daily.plays++;data.chars[data.char].plays++;r.charged=true;save();return true
+}
 async function startGame(s,diff,opt={}){
  sync();if(!opt.tutorial&&!opt.test&&data.stamina<10){toast("スタミナ不足");return}
  stopMusic();let chart=opt.chart?jumpOnlyChart(opt.chart):chartFor(s,diff),start=clamp(opt.start||0,0,Math.max(0,chart.duration-.1));
  let r=run={s,diff,chart,opt,clock:start,previous:start,base:performance.now(),anchor:start,paused:true,over:false,finished:false,hp:100,perfect:0,good:0,miss:0,combo:0,maxCombo:0,coins:0,inv:0,py:LEVEL_Y[0],level:0,ground:true,action:"run",actionStart:-999,actionEnd:-999,jumpY:0,startY:LEVEL_Y[0],velocity:0,events:chart.events.map(e=>({...e,done:e.t<start})),bg:data.selectedBG,lastJudge:-999,lastBeat:-1,audioBuffer:null,audioSource:null,audioGain:null,audioEnded:false,charged:false,counting:false,countOverlay:null,resetAudioOnResume:false,lastAudioClock:null,lastAudioWall:0};
+ primeRunAudio(r);
  const controller=new AbortController();
  if(!await throughBlack(r,()=>{mount("loading",'<section class="screen loadingScreen"><div class="loadingCenter" id="loadStatus" role="status"><canvas id="loadingIdol" width="576" height="624" aria-hidden="true"></canvas><h2>Now loading<span class="loadingDots">...</span></h2></div><button class="small secondary" id="loadCancel">戻る</button></section>');
  const lc=$("#loadingIdol"),lctx=lc.getContext("2d"),loadStart=performance.now(),loadIdol=data.char;
  function animateLoad(t){if(run!==r||screen!=="loading"||!lc.isConnected)return;lctx.clearRect(0,0,lc.width,lc.height);lctx.imageSmoothingQuality="high";sprite(lctx,loadIdol,"run",0,0,lc.width,lc.height,(t-loadStart)/1000);requestAnimationFrame(animateLoad)}requestAnimationFrame(animateLoad);
  }))return;
- function leave(){if(run!==r)return;controller.abort();stopRunAudio(r);run=null;if(opt.test)renderEditor();else{songMap();playOfficeBGM(period())}}
+ function leave(){if(run!==r)return;controller.abort();stopRunAudio(r);disposeRunMedia(r);run=null;if(opt.test)renderEditor();else{songMap();playOfficeBGM(period())}}
  $("#loadCancel").onclick=leave;
  let url="";
  try{
    url=await audioURL(s);if(!url)throw Error("No audio");
    const response=await fetch(url,{signal:controller.signal});if(!response.ok)throw Error("Audio HTTP "+response.status);
-   const bytes=await response.arrayBuffer();if(run!==r||screen!=="loading")return;
+   const blob=await response.blob(),bytes=await blob.arrayBuffer();if(run!==r||screen!=="loading")return;
    if(!actx||actx.state==="closed")actx=new (window.AudioContext||window.webkitAudioContext)();r.audioBuffer=await actx.decodeAudioData(bytes);
+   if(run!==r||screen!=="loading")return;r.mediaReady=await prepareRunMedia(r,blob);r.audioMode=r.mediaReady?"media":"web";
    if(run!==r||screen!=="loading")return;
    if(!opt.chart&&!data.charts[s.id+"_"+diff]&&Math.abs(r.audioBuffer.duration-chart.duration)>1){
       const dur=r.audioBuffer.duration;chart=defaultChart({...s,duration:dur},diff);r.chart=chart;r.events=chart.events.map(e=>({...e,done:e.t<start}));r.s={...s,duration:dur};
    }
    // Only mount the actual playfield after the complete track has been decoded.
-   let ov;
-   if(!await throughBlack(r,()=>{mount("game",gameHTML(s,diff));r.canvas=$("#field");r.ctx=r.canvas.getContext("2d");$("#jump").onpointerdown=e=>{e.preventDefault();input("jump")};$("#pause").onclick=()=>pauseRun();drawField(r,true);ov=document.createElement("div");ov.className="overlay";ov.innerHTML='<div class="panel"><button id="readyStart">スタート</button><button class="small secondary" id="loadCancel">戻る</button></div>';$("#gameFrame").append(ov)}))return;
-   $("#loadCancel").onclick=leave;
-   $("#readyStart").onclick=async()=>{let b=$("#readyStart");b.disabled=true;try{
-       if(!await unlockRunAudio(r)){b.disabled=false;return}
-       if(run!==r||screen!=="game")return;
-       if(!r.charged&&!opt.tutorial&&!opt.test){sync();if(data.stamina<10){toast("スタミナ不足");b.disabled=false;return}if(data.stamina>=maxStamina())data.last=Date.now();data.stamina-=10;data.plays++;data.daily.plays++;data.chars[data.char].plays++;r.charged=true;save()}
-       ov.remove();countdown(3);
-   }catch{b.disabled=false;toast("音声を開始できません。もう一度タップしてください")}};
+   if(!await throughBlack(r,()=>{mount("game",gameHTML(s,diff));r.canvas=$("#field");r.ctx=r.canvas.getContext("2d");$("#jump").onpointerdown=e=>{e.preventDefault();input("jump")};$("#pause").onclick=()=>pauseRun();drawField(r,true)}))return;
+   // Departure already unlocked the audio; no second Start button.
+   if(await unlockRunAudio(r)){if(run===r&&screen==="game")countdown(3)}
+   else if(run===r&&screen==="game"){r.counting=true;pauseRun("音声の再生許可が必要です。再開を押してください。")}
+
  }catch(err){
    if(run!==r||screen!=="loading")return;
    $("#loadStatus").innerHTML='<div class="panel stack"><h2>音源を読み込めませんでした</h2><button id="audioRetry">再試行</button></div>';
-   $("#audioRetry").onclick=()=>startGame(s,diff,opt);$("#loadCancel").onclick=leave;
+   $("#audioRetry").onclick=()=>{disposeRunMedia(r);startGame(s,diff,opt)};$("#loadCancel").onclick=leave;
  }finally{if(url.startsWith("blob:"))URL.revokeObjectURL(url)}
 }
 async function unlockRunAudio(r){
  if(run!==r||screen!=="game"||!r.audioBuffer)return false;
+ if(r.audioMode==="media"&&r.mediaReady&&r.media){try{if(actx?.state!=="running")actx?.resume().catch(()=>{})}catch{}return true}
  try{if(navigator.audioSession&&navigator.audioSession.type!=="playback")navigator.audioSession.type="playback"}catch{}
  try{
   if(!actx||actx.state==="closed"||r.resetAudioOnResume||actx.state==="interrupted"){
@@ -522,21 +556,44 @@ async function unlockRunAudio(r){
   return true;
  }catch{r.resetAudioOnResume=true;toast("音声が中断されています。もう一度タップしてください");return false}
 }
-function stopRunAudio(r){if(!r)return;if(r.audioSource){const src=r.audioSource;r.audioSource=null;src.onended=null;try{src.stop()}catch{}try{src.disconnect()}catch{}}if(r.audioGain){try{r.audioGain.disconnect()}catch{}r.audioGain=null}}
+function stopRunAudio(r){if(!r)return;r.playToken=(r.playToken||0)+1;r.mediaPlaying=false;r.mediaStarting=false;if(r.media)try{r.media.pause()}catch{};if(r.audioSource){const src=r.audioSource;r.audioSource=null;src.onended=null;try{src.stop()}catch{}try{src.disconnect()}catch{}}if(r.audioGain){try{r.audioGain.disconnect()}catch{}r.audioGain=null}}
 function countdown(n){
  const r=run;if(!r||r.finished||r.over||screen!=="game")return;
  cancelAnimationFrame(frame);stopRunAudio(r);r.countOverlay?.remove();r.countOverlay=null;r.counting=true;r.paused=true;r.audioEnded=false;
- if(document.hidden||!actx||actx.state!=="running"||!r.audioBuffer){pauseRun("音声が中断されました。再開を押してください。");return}
+ if(document.hidden||!r.audioBuffer){pauseRun("音声が中断されました。再開を押してください。");return}
+ if(r.audioMode==="media"&&r.mediaReady&&r.media){
+  try{const m=r.media;m.muted=false;m.volume=clamp(Number(data.settings.volume??.8),0,1);m.currentTime=clamp(r.clock,0,Math.max(0,m.duration-.001));r.countDeadline=performance.now()+n*1000;r.lastAudioClock=m.currentTime;r.lastAudioWall=performance.now();r.mediaStarting=false;showCountdown(r,n);return}catch{r.audioMode="web"}
+ }
+ if(!actx||actx.state!=="running"){pauseRun("音声が中断されました。再開を押してください。");return}
  // Schedule playback while processing the user's tap. The countdown uses the same
  // AudioContext clock as playback; no delayed setTimeout starts another source.
  r.anchor=r.clock;r.previous=r.clock;r.audioOffset=clamp(r.clock,0,Math.max(0,r.audioBuffer.duration-.001));r.audioTime=actx.currentTime+n;r.lastAudioClock=actx.currentTime;r.lastAudioWall=performance.now();
  try{
-  const src=actx.createBufferSource(),gain=actx.createGain();src.buffer=r.audioBuffer;gain.gain.value=data.settings.volume;src.connect(gain).connect(actx.destination);r.audioSource=src;r.audioGain=gain;
+  const src=actx.createBufferSource(),gain=actx.createGain();src.buffer=r.audioBuffer;gain.gain.value=data.settings.volume;src.connect(gain);gain.connect(actx.destination);r.audioSource=src;r.audioGain=gain;
   src.onended=()=>{if(run===r&&r.audioSource===src)r.audioEnded=true};
   src.start(r.audioTime,r.audioOffset);
+  if(!chargeRun(r)){pauseRun("スタミナ不足");return}
  }catch{pauseRun("音声の再生に失敗しました。再開を押してください。");return}
- const overlay=document.createElement("div");overlay.className="overlay";overlay.innerHTML='<div class="count">'+n+'</div>';$("#gameFrame").append(overlay);r.countOverlay=overlay;r.countNumber=n;
+ showCountdown(r,n);
+}
+function showCountdown(r,n){
+ const overlay=document.createElement("div");overlay.className="overlay";overlay.innerHTML='<div class="count">'+(n>0?n:"")+'</div>';$("#gameFrame").append(overlay);r.countOverlay=overlay;r.countNumber=n;
  drawField(r,true);updateHUD(r);frame=requestAnimationFrame(tick);
+}
+function clearCountdown(r){r.countOverlay?.remove();r.countOverlay=null;r.counting=false;r.paused=false}
+function startPreparedMedia(r){
+ if(r.mediaStarting)return;r.mediaStarting=true;const token=++r.playToken,m=r.media;
+ let timer;const timeout=new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error("Media play timeout")),3000)});
+ Promise.race([Promise.resolve().then(()=>m.play()),timeout]).then(()=>{
+  if(run!==r||screen!=="game"||token!==r.playToken||!r.counting)return;
+  if(!chargeRun(r)){pauseRun("スタミナ不足");return}
+  r.mediaPlaying=true;r.mediaStarting=false;r.lastAudioClock=m.currentTime;r.lastAudioWall=performance.now();clearCountdown(r);frame=requestAnimationFrame(tick)
+ }).catch(async()=>{
+  if(run!==r||screen!=="game"||token!==r.playToken||!r.counting)return;
+  m.pause();r.audioMode="web";r.mediaStarting=false;
+  if(await unlockRunAudio(r)){if(run===r&&screen==="game"&&r.counting&&token===r.playToken)countdown(0)}
+  else if(run===r&&screen==="game"&&r.counting&&token===r.playToken)pauseRun("音声の再生許可が必要です。再開を押してください。")
+ }).finally(()=>clearTimeout(timer))
 }
 function pauseRun(reason=""){
  const r=run;if(!r||r.finished||r.over||(r.paused&&!r.counting))return;
@@ -549,7 +606,7 @@ function pauseRun(reason=""){
  $("#flipControls").onclick=()=>{data.settings.flipControls=!data.settings.flipControls;save();const controls=$("#runControls"),button=$("#flipControls");controls.style.flexDirection=data.settings.flipControls?"row-reverse":"row";button.textContent="左右反転："+(data.settings.flipControls?"ON":"OFF");button.setAttribute("aria-pressed",String(data.settings.flipControls));};
  $("#quit").onclick=()=>{r.over=true;finish(false,true)}
 }
-function nowTime(r){if(r.audioSource&&actx){return r.audioEnded?Math.min(r.chart.duration,r.audioBuffer.duration):r.anchor+Math.max(0,actx.currentTime-r.audioTime)}return r.clock}
+function nowTime(r){if(r.audioMode==="media"&&r.mediaPlaying&&r.media)return r.media.currentTime;if(r.audioSource&&actx){return r.audioEnded?Math.min(r.chart.duration,r.audioBuffer.duration):r.anchor+Math.max(0,actx.currentTime-r.audioTime)}return r.clock}
 function input(kind){let r=run;if(kind!=="jump"||screen!=="game"||!r||r.paused||r.over||r.finished)return;let t=nowTime(r),beat=60/r.chart.bpm;if(!r.ground||r.action==="jump")return;r.action="jump";r.actionStart=t;r.actionEnd=t+clamp(beat*2,.65,1.12);r.startY=r.py;r.jumpY=0;r.ground=false;r.velocity=0;effect("jump")}
 function floorsAt(r,t){return r.chart.floors.filter(f=>t>=f.t&&t<=f.end).sort((a,b)=>b.level-a.level)}
 function physics(r,dt){let t=r.clock,beat=60/r.chart.bpm,prevY=r.py,here=floorsAt(r,t);if(r.action==="jump"){let u=clamp((t-r.actionStart)/Math.max(.01,r.actionEnd-r.actionStart),0,1);let newY=r.startY-4*104*u*(1-u);r.py=newY;if(u>=.5){let hit=here.find(f=>prevY<=LEVEL_Y[f.level]+2&&newY>=LEVEL_Y[f.level]-2);if(hit){r.py=LEVEL_Y[hit.level];r.level=hit.level;r.ground=true;r.action="run"}}if(u>=1&&r.action==="jump"){r.action="run";r.velocity=0;r.ground=false}}else if(r.ground){let support=here.some(f=>f.level===r.level);if(!support){r.ground=false;r.velocity=0}}else{r.velocity+=650*dt;r.py+=r.velocity*dt;let hit=here.find(f=>prevY<=LEVEL_Y[f.level]+2&&r.py>=LEVEL_Y[f.level]);if(hit){r.py=LEVEL_Y[hit.level];r.level=hit.level;r.ground=true;r.action="run";r.velocity=0}}
@@ -594,14 +651,23 @@ function evaluate(r){
 }
 function tick(){
  const r=run;if(!r||r.over||r.finished||screen!=="game"||(r.paused&&!r.counting))return;
- if(document.hidden||!actx||actx.state!=="running"||!r.audioSource){r.resetAudioOnResume=true;pauseRun("音声が中断されました。再開を押してください。");return}
- const audioNow=actx.currentTime,wall=performance.now();
+ if(document.hidden){pauseRun();return}
+ const media=r.audioMode==="media"&&r.mediaReady&&r.media;
+ if(media&&r.counting){
+  const left=Math.ceil((r.countDeadline-performance.now())/1000);
+  if(left>0){if(left!==r.countNumber&&r.countOverlay){r.countNumber=left;r.countOverlay.querySelector(".count").textContent=left}frame=requestAnimationFrame(tick);return}
+  startPreparedMedia(r);return
+ }
+ if(!media&&(!actx||actx.state!=="running"||!r.audioSource)){r.resetAudioOnResume=true;pauseRun("音声が中断されました。再開を押してください。");return}
+ if(media&&media.ended)r.audioEnded=true;
+ if(media&&!r.audioEnded&&(!r.mediaPlaying||media.paused)){pauseRun("音声が中断されました。再開を押してください。");return}
+ const audioNow=media?media.currentTime:actx.currentTime,wall=performance.now();
  if(audioNow>r.lastAudioClock){r.lastAudioClock=audioNow;r.lastAudioWall=wall}
- else if(wall-r.lastAudioWall>2500){r.resetAudioOnResume=true;pauseRun("音声を再接続します。再開を押してください。");return}
+ else if(!r.audioEnded&&wall-r.lastAudioWall>2500){r.resetAudioOnResume=true;pauseRun("音声を再接続します。再開を押してください。");return}
  if(r.counting){
   const left=Math.ceil(r.audioTime-actx.currentTime);
   if(left>0){if(left!==r.countNumber&&r.countOverlay){r.countNumber=left;r.countOverlay.querySelector(".count").textContent=left}frame=requestAnimationFrame(tick);return}
-  r.countOverlay?.remove();r.countOverlay=null;r.counting=false;r.paused=false;
+  clearCountdown(r)
  }
  let next=clamp(nowTime(r),r.clock,r.chart.duration);
  // Ordinary rendering delays must not send a resumed run straight back to pause.
@@ -610,10 +676,27 @@ function tick(){
  drawField(r);updateHUD(r);
  if(r.audioEnded||r.clock>=r.chart.duration-.005){beginArrival(r);return}frame=requestAnimationFrame(tick)
 }
-function updateHUD(r){$("#hp").style.width=r.hp+"%";$("#hpVal").textContent=r.hp;$("#score").textContent=String(scoreOf(r)).padStart(7,"0");$("#combo").textContent=r.combo+" COMBO";$("#coins").textContent=yen(r.coins);$("#progress").style.width=(r.clock/r.chart.duration*100)+"%";if(r.clock-r.lastJudge>.65)$("#judge").style.opacity="0";let p=(r.clock-(r.chart.offset||0))/(60/r.chart.bpm);$("#gameFrame").classList.toggle("beat",p>=0&&p%1<.16)}
+function updateHUD(r){$("#hp").style.width=r.hp+"%";$("#hpVal").textContent=r.hp;$("#score").textContent=String(scoreOf(r)).padStart(7,"0");$("#combo").textContent=r.combo+" COMBO";$("#coins").textContent=yen(r.coins);$("#progress").style.width=(r.clock/r.chart.duration*100)+"%";if(r.clock-r.lastJudge>.65)$("#judge").style.opacity="0";$("#gameFrame").classList.remove("beat")}
 function round(ctx,x,y,w,h,r=5){ctx.beginPath();ctx.roundRect(x,y,w,h,r)}
-function scene(ctx,b,time){ctx.fillStyle=b.sky;ctx.fillRect(0,0,W,H);ctx.fillStyle="#fff8";ctx.beginPath();ctx.arc(275,55,29,0,Math.PI*2);ctx.fill();let scroll=time*SPEED,tile=Math.floor(scroll/92),shift=scroll-tile*92;for(let i=-1;i<6;i++){let x=i*92-shift,index=tile+i,farHeight=((index%3)+3)%3,nearHeight=((index%2)+2)%2;ctx.fillStyle=b.far;ctx.fillRect(x,145+farHeight*17,79,210);ctx.fillStyle=b.near;ctx.fillRect(x+11,205+nearHeight*13,60,190);ctx.fillStyle="#fff7";for(let j=0;j<3;j++)for(let k=0;k<2;k++)ctx.fillRect(x+21+k*22,222+j*30,13,18)}ctx.fillStyle="#f7eee4";ctx.fillRect(0,395,W,65);}
-
+function cityLayer(ctx,time,color,far){
+ const step=far?78:106,scroll=time*SPEED*(far?.30:.62),tile=Math.floor(scroll/step),shift=scroll-tile*step;
+ for(let i=-2;i<Math.ceil(W/step)+2;i++){
+  const id=tile+i,mod=((id%5)+5)%5,x=i*step-shift+(far?0:8),w=far?58+(mod%2)*9:70+(mod%3)*7,top=(far?128:205)+[0,30,13,42,22][mod],bottom=395;
+  // Each building has its own silhouette, roof, facade, and windows.
+  ctx.fillStyle=color;ctx.fillRect(x,top,w,bottom-top);
+  ctx.fillStyle=far?"#dbe2ea":"#f5f0ed";ctx.fillRect(x-2,top-4,w+4,5);
+  ctx.fillStyle=far?"#8295ad30":"#74627f22";ctx.fillRect(x+w-7,top+1,7,bottom-top-1);
+  const cols=far?3:4,ww=far?8:10,gap=(w-12-cols*ww)/(cols-1);
+  ctx.fillStyle=far?"#eaf1f5a8":"#fff5e5";
+  for(let y=top+15;y+16<bottom-12;y+=far?24:29){for(let j=0;j<cols;j++){let wx=x+6+j*(ww+gap);ctx.fillRect(wx,y,ww,far?14:18);if(!far){ctx.fillStyle="#a9a6b54d";ctx.fillRect(wx,y+8,ww,1);ctx.fillStyle="#fff5e5"}}}
+  if(!far){ctx.fillStyle="#8c8a9e";ctx.fillRect(x+w*.42,bottom-31,w*.2,31);ctx.fillStyle="#f2deca";ctx.fillRect(x+w*.46,bottom-27,w*.12,26)}
+ }
+}
+function scene(ctx,b,time){
+ ctx.fillStyle=b.sky;ctx.fillRect(0,0,W,H);ctx.fillStyle="#fff8";ctx.beginPath();ctx.arc(275,55,29,0,Math.PI*2);ctx.fill();
+ cityLayer(ctx,time,b.far,true);cityLayer(ctx,time,b.near,false);
+ ctx.fillStyle="#f7eee4";ctx.fillRect(0,395,W,65);ctx.fillStyle="#dfd8d1";ctx.fillRect(0,395,W,3);
+}
 // The venue belongs to the scrolling world; the camera stops with its centre at W/2.
 const VENUE={half:124,doorTop:296,doorBottom:394,doorHalf:34};
 function venueX(r,time){return W/2+(r.chart.duration-time)*SPEED}
@@ -699,7 +782,7 @@ function drawField(r,force=false){let ctx=r.ctx;if(!ctx)return;resizeField(r);le
 }
 function gameOver(reason){let r=run;if(r.over||r.finished)return;r.over=true;r.paused=true;stopRunAudio(r);cancelAnimationFrame(frame);drawField(r,true);let ov=document.createElement("div");ov.className="overlay";ov.innerHTML='<div class="panel"><h2>GAME OVER</h2><p>'+esc(reason)+'</p><p>コンティニュー '+yen(CONTINUE_PRICE)+'</p><p>所持金 '+yen(data.money)+'</p><button id="continue" '+(data.money<CONTINUE_PRICE||r.opt.test||r.opt.tutorial?"disabled":"")+'>コンティニュー</button><button id="giveup" class="secondary">あきらめる</button></div>';$("#gameFrame").append(ov);$("#giveup").onclick=()=>finish(false);$("#continue").onclick=async()=>{if(data.money<CONTINUE_PRICE||r.opt.test||r.opt.tutorial)return;let btn=$("#continue");btn.disabled=true;if(!await unlockRunAudio(r)){btn.disabled=false;return}data.money-=CONTINUE_PRICE;save();r.hp=100;r.inv=r.clock+1;r.paused=true;r.over=false;r.action="run";let support=floorsAt(r,r.clock)[0];if(!support){let f=r.chart.floors.filter(f=>f.t>=r.clock).sort((a,b)=>a.t-b.t)[0];if(f){r.clock=f.t+.01;support=f;r.events.forEach(e=>{if(e.t<r.clock&&!e.done){e.done=true;if(e.type!=="coin")r.miss++}})}}r.level=support?.level||0;r.py=LEVEL_Y[r.level];r.ground=true;r.velocity=0;ov.remove();updateHUD(r);countdown(3)}}
 function resultPoseColumns(id,anim){let c=CHARACTERS.find(z=>z.id===id)||CHARACTERS[0],im=sheets.get(c.id),row=anim==="joy"?6:5,n=anim==="joy"?6:8,all=Array.from({length:n},(_,i)=>i);if(!im?.complete||!im.naturalWidth)return all;try{const sample=document.createElement("canvas");sample.width=24;sample.height=26;const cx=sample.getContext("2d",{willReadFrequently:true});const fw=im.naturalWidth/c.cols,fh=im.naturalHeight/c.rows;const cols=all.filter(i=>{cx.clearRect(0,0,24,26);cx.drawImage(im,i*fw,row*fh,fw,fh,0,0,24,26);let pixels=cx.getImageData(0,0,24,26).data;let count=0;for(let a=3;a<pixels.length;a+=4)if(pixels[a]>32)count++;return count>5});return cols.length?cols:all}catch{return all}}
-function finish(ok,retire=false){let r=run;if(!r||r.finished)return;r.finished=true;r.paused=true;cancelAnimationFrame(frame);stopRunAudio(r);r.audioBuffer=null;let score=scoreOf(r),old=data.best[r.s.id+"_"+r.diff]?.score||0,reward=r.opt.test||r.opt.tutorial?0:r.coins,up=0;if(ok&&!r.opt.test&&!r.opt.tutorial){sync();let first=!data.best[r.s.id+"_"+r.diff],bonus=Math.floor(30+score/10000)*(r.diff==="HARD"?2:1)+(first?100:0);reward+=bonus;data.money+=bonus;data.clears++;data.daily.clears++;data.daily.perfect+=r.perfect;data.chars[data.char].clears++;if(score>old||first)data.best[r.s.id+"_"+r.diff]={score,combo:r.maxCombo};up=gainXP(Math.floor(30+score/14000)*(r.diff==="HARD"?2:1),Math.floor(20+score/18000)*(r.diff==="HARD"?2:1));checkAch();save()}if(ok&&r.opt.tutorial){data.tutorial=true;save()}
+function finish(ok,retire=false){let r=run;if(!r||r.finished)return;r.finished=true;r.paused=true;cancelAnimationFrame(frame);stopRunAudio(r);disposeRunMedia(r);r.audioBuffer=null;let score=scoreOf(r),old=data.best[r.s.id+"_"+r.diff]?.score||0,reward=r.opt.test||r.opt.tutorial?0:r.coins,up=0;if(ok&&!r.opt.test&&!r.opt.tutorial){sync();let first=!data.best[r.s.id+"_"+r.diff],bonus=Math.floor(30+score/10000)*(r.diff==="HARD"?2:1)+(first?100:0);reward+=bonus;data.money+=bonus;data.clears++;data.daily.clears++;data.daily.perfect+=r.perfect;data.chars[data.char].clears++;if(score>old||first)data.best[r.s.id+"_"+r.diff]={score,combo:r.maxCombo};up=gainXP(Math.floor(30+score/14000)*(r.diff==="HARD"?2:1),Math.floor(20+score/18000)*(r.diff==="HARD"?2:1));checkAch();save()}if(ok&&r.opt.tutorial){data.tutorial=true;save()}
 let failureTime=r.clock,bg=bgAt(r);mount("result",'<section class="screen"><div class="resultScene" id="resultScene">'+(ok?'<div class="stage"></div>':'<canvas id="failBackground" width="360" height="245" style="position:absolute;inset:0;width:100%;height:100%;z-index:0"></canvas>')+'<canvas id="resultSprite" width="576" height="624" style="width:clamp(90px,25dvh,155px);height:auto;aspect-ratio:576/624;align-self:center;object-fit:contain"></canvas></div><div class="body awaitingPose" id="resultBody"><h2 id="resultTitle" style="text-align:center">'+(ok?"LIVE CLEAR!":retire?"RETIRED":"GAME OVER")+'</h2><div id="resultDetails" class="stack" hidden></div></div></section>');
 if(!ok){let ctx=$("#failBackground").getContext("2d");ctx.save();ctx.scale(1,245/H);scene(ctx,bg,failureTime);drawVenue(ctx,venueX(r,failureTime));for(let f of r.chart.floors){let x=PLAYER_X+(f.t-failureTime)*SPEED;ctx.fillStyle=bg.ground;ctx.fillRect(x,LEVEL_Y[f.level],(f.end-f.t)*SPEED,12)}ctx.restore()}let cv=$("#resultSprite"),ctx=cv.getContext("2d"),created=performance.now(),poseAnim=ok?"joy":"fail",poseFps=ok?7:8,poseCols=resultPoseColumns(data.char,poseAnim),downFrame=data.char==="chihaya"?3:4,downCols=poseCols.filter(i=>i<=downFrame),heldCols=!ok&&downCols.length?downCols:poseCols,poseEnd=(heldCols.length-1+.1)/poseFps;ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality="high";function pose(t){if(screen!=="result"||!cv.isConnected)return;const elapsed=Math.min((t-created)/1000,poseEnd);ctx.clearRect(0,0,cv.width,cv.height);sprite(ctx,data.char,poseAnim,0,0,cv.width,cv.height,(heldCols[Math.min(heldCols.length-1,Math.floor(elapsed*poseFps))]+.1)/poseFps);if(elapsed<poseEnd)requestAnimationFrame(pose);else revealResult()}requestAnimationFrame(pose);
 function revealResult(){setTimeout(()=>{if(screen!=="result"||!cv.isConnected)return;let el=$("#resultDetails");el.hidden=false;$("#resultBody").classList.remove("awaitingPose");el.innerHTML='<div class="panel resultValue" style="--delay:0ms;text-align:center"><div class="muted">'+esc(r.s.title)+'　'+r.diff+'</div><div class="row" style="justify-content:center;gap:8px;flex-wrap:nowrap"><div class="big">'+score.toLocaleString()+'</div><div class="big" style="color:#c96e9e">'+rank(score)+'</div></div></div><div class="panel resultValue" style="--delay:150ms"><div class="row spread"><span>PERFECT</span><b>'+r.perfect+'</b></div><div class="row spread"><span>GOOD</span><b>'+r.good+'</b></div><div class="row spread"><span>MISS</span><b>'+r.miss+'</b></div><div class="row spread"><span>MAX COMBO</span><b>'+r.maxCombo+'</b></div></div><div class="panel resultValue" style="--delay:300ms"><div class="row spread"><span>獲得金額</span><b>'+yen(reward)+'</b></div>'+(up?'<p>プレイヤーレベルアップ！ ＋'+up+'</p>':'')+'<p class="muted">'+(r.opt.test?"テストプレイ：報酬なし":r.opt.tutorial?"チュートリアル：報酬なし":"")+'</p></div><button id="nextResult" class="resultValue" style="--delay:420ms">'+(r.opt.test?"エディタへ":"次へ")+'</button>';$("#nextResult").onclick=()=>{run=null;if(r.opt.test)renderEditor();else if(r.opt.tutorial)songMap();else office()}},350)}}
