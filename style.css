@@ -115,3 +115,8 @@ html,body{height:100%;overflow:hidden}
  .welcomeSpeech{width:min(45%,300px);right:12%;top:12%}
  .welcomeAction{padding:3px 0}.welcomeAction button{font-size:13px;padding:6px 16px}
 }
+
+/* Keep transparent idol hit areas invisible when tapped, including on iOS. */
+.officeScene .officeActor,.officeScene .officeActor canvas{-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.officeScene .officeActor,.officeScene .officeActor:active,.officeScene .officeActor:focus{appearance:none;-webkit-appearance:none;background:transparent;border:0;outline:none;box-shadow:none}
+.officeScene .officeActor:focus-visible{filter:drop-shadow(0 0 3px #715c8a88)}
