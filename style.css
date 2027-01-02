@@ -135,3 +135,6 @@ html,body{height:100%;overflow:hidden}
 .loadingCenter h2{margin:0;font-size:clamp(20px,4.8vw,30px);letter-spacing:.035em}
 .loadingScreen #loadCancel{position:absolute;bottom:max(16px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);min-width:105px}
 @media(orientation:landscape) and (max-height:620px){.prepareIdol canvas{width:clamp(36px,12dvh,62px)}.prepareIdol b{font-size:11px}.prepareIdolList{gap:4px}.prepareIdol{min-width:80px;flex-basis:45%;gap:1px}.loadingCenter canvas{width:clamp(70px,24dvh,120px)}}
+
+/* Fade completely through black before swapping loading and gameplay screens. */
+.sceneDissolve{position:fixed;inset:0;z-index:10000;background:#000;opacity:0;pointer-events:auto;touch-action:none}
