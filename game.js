@@ -332,6 +332,26 @@ function drawOfficeRoom(canvas,period){
   city:point(P(4.30,1.86,far-.26))
  }};
 }
+const OFFICE_DIALOGUE={
+ ayumu:{
+  morning:["おはよう、プロデューサー！ 今日も張り切っていこうぜ！","朝から体を動かしたら、目が覚めてきたよ！"],
+  day:["次のステージに向けて、ダンスの練習してくるよ！","プロデューサー、アタシのダンス、見ててくれよな！","ちょっと休憩したら、もうひと頑張りだ！"],
+  evening:["今日もいい汗かいたな！ 次のライブが楽しみだよ。","夕方になると、もう一曲踊りたくなるんだよな！"],
+  night:["今日もお疲れ、プロデューサー！ 明日もよろしくな！","無理しないで、ちゃんと休めよな。"]
+ },
+ chihaya:{
+  morning:["おはようございます、プロデューサー。今日もよろしくお願いします。","今朝は少し早く来て、発声練習をしていたんです。"],
+  day:["もっと心に届く歌を歌えるよう、練習を続けたいです。","プロデューサー、次のレッスンについて相談してもいいでしょうか。","少しずつ、自分の歌に自信を持てるようになってきました。"],
+  evening:["今日の練習で、歌の新しい表現を見つけられました。","次のステージでも、精いっぱい歌いたいと思います。"],
+  night:["今日もお疲れさまでした、プロデューサー。","明日も良い歌が歌えるよう、今日はゆっくり休みます。"]
+ }
+};
+function officeDialogue(c,p,actor){
+ const lines=OFFICE_DIALOGUE[c.id]?.[p]||["プロデューサー、今日もよろしくお願いします！"];
+ const choices=lines.filter(line=>line!==actor.lastLine);
+ const line=(choices.length?choices:lines)[Math.floor(Math.random()*(choices.length||lines.length))];
+ actor.lastLine=line;return line;
+}
 function office(){
  sync();login();const p=period();
  if(officePeriod!==p||!officeActors.length){
@@ -344,7 +364,7 @@ function office(){
  mount("office",'<section class="screen officeScreen">'+stats()+'<header class="officeBar"><button class="small secondary" data-go="title">タイトル</button><h2>事務所</h2><button class="small secondary" data-go="settings">設定</button></header><div class="officeScene"><canvas id="officeArt" aria-hidden="true"></canvas>'+officeActors.map((a,i)=>'<button class="officeActor" data-actor="'+i+'" aria-label="'+esc(CHARACTERS.find(c=>c.id===a.id).name)+'"><canvas width="384" height="416"></canvas></button>').join("")+'<div id="officeSpeech" class="officeSpeech" hidden></div></div><div class="officeMessage" id="officeMessage">'+esc(CHARACTERS.find(c=>c.id===data.char)?.name||"")+'　選択中</div><div class="officeFacilities">'+facilities.map(([label,dest],i)=>'<button class="furniture '+(i===officeFocus?"selected ":"")+(i===0?"primaryOffice":"")+'" data-go="'+dest+'">'+label+'</button>').join("")+'</div></section>');
  playOfficeBGM(p);
  const scene=$("#officeArt"),actorEls=[...app.querySelectorAll("[data-actor]")];let layout=null,lastSize="",speechActor=-1,speechUntil=0;
- actorEls.forEach((el,i)=>{el.onclick=()=>{let a=officeActors[i],c=CHARACTERS.find(x=>x.id===a.id),now=performance.now();a.waveUntil=now+1500;a.from=a.target=a.l;a.end=now;a.next=a.waveUntil+500+Math.random()*1800;speechActor=i;speechUntil=now+4200;const speech=$("#officeSpeech");speech.innerHTML=speechBubble(c,({morning:"おはよう！",day:"今日も頑張ろう！",evening:"そろそろライブの準備だね。",night:"今日もお疲れさま！"})[p]);speech.hidden=false}});
+ actorEls.forEach((el,i)=>{el.onclick=()=>{let a=officeActors[i],c=CHARACTERS.find(x=>x.id===a.id),now=performance.now();a.waveUntil=now+1500;a.from=a.target=a.l;a.end=now;a.next=a.waveUntil+500+Math.random()*1800;speechActor=i;speechUntil=now+4200;const speech=$("#officeSpeech");speech.innerHTML=speechBubble(c,officeDialogue(c,p,a));speech.hidden=false}});
  function update(){
   if(period()!==p){office();return}const size=scene.clientWidth+"x"+scene.clientHeight;
   if(size!==lastSize){lastSize=size;layout=drawOfficeRoom(scene,p)}
