@@ -69,10 +69,10 @@ html,body{height:100%;overflow:hidden}
 @media(orientation:landscape) and (max-height:620px){
  #app{max-width:100%}
  .screen>.top{padding:4px 9px}.top h2{font-size:15px}.stats{padding:3px 8px}.stat{padding:3px 6px}.stat b{font-size:14px}
- .officeScreen{display:grid;grid-template-columns:minmax(0,1fr) minmax(155px,27%);grid-template-rows:auto auto minmax(0,1fr) auto;grid-template-areas:"stats stats" "bar bar" "room menu" "message menu"}
+ .officeScreen{display:grid;grid-template-columns:minmax(0,1fr) minmax(155px,27%);grid-template-rows:auto auto minmax(0,1fr);grid-template-areas:"stats stats" "bar bar" "room menu"}
  .officeScreen>.stats{grid-area:stats}.officeBar{grid-area:bar}.officeScene{grid-area:room}.officeFacilities{grid-area:menu;grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:repeat(3,minmax(0,1fr));align-content:stretch}.officeMessage{grid-area:message}
  .officeFacilities .furniture{min-height:0;font-size:11px}
- .mapScreen{display:grid;grid-template-columns:minmax(130px,22%) 1fr;grid-template-rows:auto auto minmax(0,1fr) auto;grid-template-areas:"top top" "stats stats" "char map" "hint map"}
+ .mapScreen{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto minmax(0,1fr) auto;grid-template-areas:"top" "stats" "map" "hint"}
  .mapScreen>.top{grid-area:top}.mapScreen>.stats{grid-area:stats}.mapScreen>.mapHeader{grid-area:char;flex-direction:column;justify-content:center;text-align:center}.mapScreen>.mapHeader>div{flex:0}.mapScreen>.songMap{grid-area:map;margin:4px}.mapHint{grid-area:hint}
  .mapNode[data-node="0"]{left:18%!important;top:65%!important}.mapNode[data-node="1"]{left:34%!important;top:32%!important}.mapNode[data-node="2"]{left:49%!important;top:68%!important}.mapNode[data-node="3"]{left:64%!important;top:32%!important}.mapNode[data-node="4"]{left:83%!important;top:65%!important}.mapNode[data-node="5"]{left:12%!important;top:20%!important}
  .mapLabel{font-size:9px}.mapDot{width:30px;height:30px;font-size:14px}.mapNode{width:100px}
@@ -120,3 +120,18 @@ html,body{height:100%;overflow:hidden}
 .officeScene .officeActor,.officeScene .officeActor canvas{-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 .officeScene .officeActor,.officeScene .officeActor:active,.officeScene .officeActor:focus{appearance:none;-webkit-appearance:none;background:transparent;border:0;outline:none;box-shadow:none}
 .officeScene .officeActor:focus-visible{filter:drop-shadow(0 0 3px #715c8a88)}
+
+/* Idol selection is part of departure preparation rather than a separate screen. */
+.prepareIdolList{display:flex;align-items:stretch;gap:7px;overflow-x:auto;overflow-y:hidden;padding:3px;scroll-snap-type:x proximity}
+.prepareIdol{flex:0 0 clamp(100px,34%,156px);display:flex;flex-direction:column;align-items:center;justify-content:center;background:#f9f4f8;color:#514653;border:2px solid #e8e0eb;border-radius:12px;padding:4px;gap:3px;scroll-snap-align:start}
+.prepareIdol.is-selected{border-color:var(--idol-accent);background:color-mix(in srgb,var(--idol-accent) 9%,white)}
+.prepareIdol canvas{width:clamp(54px,10dvh,84px);height:auto;aspect-ratio:192/208;display:block;pointer-events:none}
+.prepareIdol b{font-size:12px;white-space:nowrap}.prepareIdol span{font-size:10px}
+.prepIdols h3{font-size:14px;margin:0}
+#app[data-screen="prepare"] .body{gap:7px}
+.loadingScreen{height:100%;min-height:100dvh;position:relative;display:flex;align-items:center;justify-content:center;background:linear-gradient(145deg,#f9e2ee,#fff8ee 65%,#dcecf6)}
+.loadingCenter{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;text-align:center}
+.loadingCenter canvas{display:block;width:clamp(84px,21dvh,148px);height:auto;aspect-ratio:192/208}
+.loadingCenter h2{margin:0;font-size:clamp(20px,4.8vw,30px);letter-spacing:.035em}
+.loadingScreen #loadCancel{position:absolute;bottom:max(16px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);min-width:105px}
+@media(orientation:landscape) and (max-height:620px){.prepareIdol canvas{width:clamp(36px,12dvh,62px)}.prepareIdol b{font-size:11px}.prepareIdolList{gap:4px}.prepareIdol{min-width:80px;flex-basis:45%;gap:1px}.loadingCenter canvas{width:clamp(70px,24dvh,120px)}}
