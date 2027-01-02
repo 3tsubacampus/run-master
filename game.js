@@ -452,9 +452,61 @@ function defaultChart(s,diff,onsets=[]){let beat=60/s.bpm,duration=s.duration,ev
  return {version:1,bpm:s.bpm,duration,offset,events,floors,backgrounds:[{t:0,id:"selected"}]}}
 // Older charts remain usable: former slide obstacles are now jump obstacles.
 function jumpOnlyChart(chart){const result=clone(chart);result.events=result.events.map(e=>e.type==="slide"?{...e,type:"jump"}:e);return result}
-function chartFor(s,d){let stored=data.charts[s.id+"_"+d]||window.RUN_CHARTS?.[s.id+"_"+d];return stored?jumpOnlyChart(stored):defaultChart(s,d)}
+function chartFor(s,d){if(s.id==="tutorial")return tutorialChart(s,d);let stored=data.charts[s.id+"_"+d]||window.RUN_CHARTS?.[s.id+"_"+d];return stored?jumpOnlyChart(stored):defaultChart(s,d)}
+// A dedicated, ordered tutorial chart; real beat-grid events, not a random chart.
+function tutorialChart(s,d){
+ const beat=60/s.bpm,duration=s.duration,total=Math.floor(duration/beat),offset=s.offset||0;
+ const at=n=>+(offset+n*beat).toFixed(4),starts=[0,.16,.29,.43,.60,.90,1].map(p=>Math.floor(total*p));
+ const [intro,coins,upper,pits,mixed,finish]=starts,events=[],floors=[],gaps=[];
+ const add=(n,type,level=0,value=5)=>{const t=at(n)-(type==="jump"?beat*.5:0);if(t>0&&t<duration-3)events.push({id:"tutorial_"+events.length,t:+t.toFixed(4),type,level,...(type==="coin"?{value}:{})})};
+ const platform=(a,b,level)=>floors.push({t:at(a),end:at(b),level});
+ const hole=(a,width=1.08)=>{if(at(a+width)<duration-4)gaps.push({t:at(a),end:at(a+width)})};
+ // Learn the jump in isolation, with generous space between obstacles.
+ for(let n=12;n<coins-3;n+=12)add(n,"jump");
+ // Walk directly through coins; no mandatory jump.
+ for(let n=coins+5;n<upper-3;n+=3)add(n,"coin",0,5);
+ // An optional elevated route with a long landing window and coins on top.
+ platform(upper+8,pits-6,1);
+ for(let n=upper+13;n<pits-8;n+=4)add(n,"coin",1,10);
+ add(upper+5,"coin",0,5);
+ // A one-beat gap, then a second slightly wider gap. No platforms bridge them.
+ hole(pits+10,1);hole(pits+25,1.12);
+ add(pits+17,"coin",0,10);
+ // Repeat the three skills with clear approaches and safe landing zones.
+ add(mixed+6,"jump");add(mixed+10,"coin",0,10);
+ platform(mixed+15,mixed+35,1);platform(mixed+23,mixed+31,2);
+ for(let n=mixed+19;n<mixed+34;n+=5)add(n,"coin",1,10);
+ for(let n=mixed+25;n<mixed+31;n+=3)add(n,"coin",2,50);
+ hole(mixed+42,d==="HARD"?1.22:1.08);add(mixed+49,"coin",0,10);
+ for(let n=mixed+55;n<finish-4;n+=d==="HARD"?6:10)add(n,"jump");
+ let prev=-2;for(const gap of gaps.sort((a,b)=>a.t-b.t)){if(gap.t>prev){floors.push({t:prev,end:gap.t,level:0});prev=gap.end}}floors.push({t:prev,end:duration+2,level:0});
+ const guide=[
+  {t:0,text:"障害物はジャンプで避けよう！"},
+  {t:at(coins),text:"コインは通り抜けるとゲットできるよ！"},
+  {t:at(upper),text:"ジャンプで上のレーンに乗ってみよう！"},
+  {t:at(pits),text:"穴に落ちるとゲームオーバー！ ジャンプで飛び越えよう！"},
+  {t:at(mixed),text:"今までの練習を活かして走ろう！"},
+  {t:at(finish),text:"ライブ会場はもうすぐ！ 最後まで走り抜けよう！"}
+ ];
+ return {version:1,bpm:s.bpm,duration,offset,events:events.sort((a,b)=>a.t-b.t),floors,gaps,guide,backgrounds:[{t:0,id:"selected"}]};
+}
+function updateTutorialGuide(r){
+ if(!r.opt.tutorial)return;
+ const el=$("#tutorialGuide");if(!el)return;
+ const current=(r.chart.guide||[]).findLast(x=>x.t<=r.clock);
+ if(current&&el.textContent!==current.text)el.textContent=current.text;
+}
+function drawTutorialGaps(ctx,r){
+ if(!r.opt.tutorial)return;
+ for(const gap of r.chart.gaps||[]){
+  const x=PLAYER_X+(gap.t-r.clock)*SPEED,w=(gap.end-gap.t)*SPEED,y=LEVEL_Y[0];
+  if(x+w<0||x>W)continue;
+  const fill=ctx.createLinearGradient(0,y,0,H);fill.addColorStop(0,"#504653");fill.addColorStop(1,"#211d2d");ctx.fillStyle=fill;ctx.fillRect(x,y,w,H-y);
+  ctx.fillStyle="#746575";ctx.fillRect(x,y,4,H-y);ctx.fillRect(x+w-4,y,4,H-y);
+ }
+}
 function scoreOf(r){let counted=r.events.filter(e=>e.type==="jump").length;if(!counted)return 0;return Math.min(1000000,Math.round((r.perfect+r.good*.5)/counted*1000000))}
-function gameHTML(s,diff){return '<section class="screen gameScreen"><div class="hud"><div class="row spread"><span class="muted">HP</span><div class="progressBar" style="flex:1"><i id="hp" style="width:100%"></i></div><b id="hpVal">100</b></div><div class="row spread"><b id="score" class="score">0000000</b><b id="combo">0 COMBO</b><span id="coins">¥0</span></div><div class="progressBar"><i id="progress" style="background:#e8a9c4;width:0"></i></div><div class="row spread muted"><span>'+esc(s.title)+'</span><span>'+diff+'</span></div></div><div class="gameFrame" id="gameFrame"><canvas id="field" width="'+W+'" height="'+H+'"></canvas><div id="judge" class="judge"></div></div><div class="controls" id="runControls" style="flex-direction:'+(data.settings.flipControls?"row-reverse":"row")+'"><button class="control" id="jump">JUMP</button><button class="control blue" id="pause" aria-label="一時停止">PAUSE</button></div></section>'}
+function gameHTML(s,diff){return '<section class="screen gameScreen"><div class="hud"><div class="row spread"><span class="muted">HP</span><div class="progressBar" style="flex:1"><i id="hp" style="width:100%"></i></div><b id="hpVal">100</b></div><div class="row spread"><b id="score" class="score">0000000</b><b id="combo">0 COMBO</b><span id="coins">¥0</span></div><div class="progressBar"><i id="progress" style="background:#e8a9c4;width:0"></i></div><div class="row spread muted"><span>'+esc(s.title)+'</span><span>'+diff+'</span></div></div><div class="gameFrame" id="gameFrame"><canvas id="field" width="'+W+'" height="'+H+'"></canvas><div id="judge" class="judge"></div>'+(s.id==="tutorial"?'<div class="tutorialGuide" id="tutorialGuide" role="status" aria-live="polite"></div>':'')+'</div><div class="controls" id="runControls" style="flex-direction:'+(data.settings.flipControls?"row-reverse":"row")+'"><button class="control" id="jump">JUMP</button><button class="control blue" id="pause" aria-label="一時停止">PAUSE</button></div></section>'}
 async function throughBlack(r,change){
  if(run!==r)return false;
  const layer=document.createElement("div");layer.className="sceneDissolve";layer.setAttribute("aria-hidden","true");document.body.append(layer);
@@ -522,8 +574,8 @@ async function startGame(s,diff,opt={}){
    if(!actx||actx.state==="closed")actx=new (window.AudioContext||window.webkitAudioContext)();r.audioBuffer=await actx.decodeAudioData(bytes);
    if(run!==r||screen!=="loading")return;r.mediaReady=await prepareRunMedia(r,blob);r.audioMode=r.mediaReady?"media":"web";
    if(run!==r||screen!=="loading")return;
-   if(!opt.chart&&!data.charts[s.id+"_"+diff]&&Math.abs(r.audioBuffer.duration-chart.duration)>1){
-      const dur=r.audioBuffer.duration;chart=defaultChart({...s,duration:dur},diff);r.chart=chart;r.events=chart.events.map(e=>({...e,done:e.t<start}));r.s={...s,duration:dur};
+   if(!opt.chart&&(opt.tutorial||!data.charts[s.id+"_"+diff])&&Math.abs(r.audioBuffer.duration-chart.duration)>1){
+      const dur=r.audioBuffer.duration;chart=opt.tutorial?tutorialChart({...s,duration:dur},diff):defaultChart({...s,duration:dur},diff);r.chart=chart;r.events=chart.events.map(e=>({...e,done:e.t<start}));r.s={...s,duration:dur};
    }
    // Only mount the actual playfield after the complete track has been decoded.
    if(!await throughBlack(r,()=>{mount("game",gameHTML(s,diff));r.canvas=$("#field");r.ctx=r.canvas.getContext("2d");$("#jump").onpointerdown=e=>{e.preventDefault();input("jump")};$("#pause").onclick=()=>pauseRun();drawField(r,true)}))return;
@@ -610,7 +662,7 @@ function nowTime(r){if(r.audioMode==="media"&&r.mediaPlaying&&r.media)return r.m
 function input(kind){let r=run;if(kind!=="jump"||screen!=="game"||!r||r.paused||r.over||r.finished)return;let t=nowTime(r),beat=60/r.chart.bpm;if(!r.ground||r.action==="jump")return;r.action="jump";r.actionStart=t;r.actionEnd=t+clamp(beat*2,.65,1.12);r.startY=r.py;r.jumpY=0;r.ground=false;r.velocity=0;effect("jump")}
 function floorsAt(r,t){return r.chart.floors.filter(f=>t>=f.t&&t<=f.end).sort((a,b)=>b.level-a.level)}
 function physics(r,dt){let t=r.clock,beat=60/r.chart.bpm,prevY=r.py,here=floorsAt(r,t);if(r.action==="jump"){let u=clamp((t-r.actionStart)/Math.max(.01,r.actionEnd-r.actionStart),0,1);let newY=r.startY-4*104*u*(1-u);r.py=newY;if(u>=.5){let hit=here.find(f=>prevY<=LEVEL_Y[f.level]+2&&newY>=LEVEL_Y[f.level]-2);if(hit){r.py=LEVEL_Y[hit.level];r.level=hit.level;r.ground=true;r.action="run"}}if(u>=1&&r.action==="jump"){r.action="run";r.velocity=0;r.ground=false}}else if(r.ground){let support=here.some(f=>f.level===r.level);if(!support){r.ground=false;r.velocity=0}}else{r.velocity+=650*dt;r.py+=r.velocity*dt;let hit=here.find(f=>prevY<=LEVEL_Y[f.level]+2&&r.py>=LEVEL_Y[f.level]);if(hit){r.py=LEVEL_Y[hit.level];r.level=hit.level;r.ground=true;r.action="run";r.velocity=0}}
-if(r.py>H+30){gameOver("足場から落下");return}}
+if(r.py>(r.opt.tutorial?LEVEL_Y[0]+12:H+30)){gameOver("足場から落下");return}}
 function judge(r,type){if(type==="PERFECT"){r.perfect++;r.combo++}else if(type==="GOOD"){r.good++;r.combo++}else if(type==="MISS"){r.miss++;r.combo=0;r.hp=Math.max(0,r.hp-10);r.inv=r.clock+1;effect("miss")}r.maxCombo=Math.max(r.maxCombo,r.combo);r.lastJudge=r.clock;let el=$("#judge");if(el){el.textContent=type;el.style.color=type==="MISS"?"#e66b83":type==="GOOD"?"#73a9ca":"#df8ab2";el.style.opacity="1"}if(r.hp<=0)gameOver("体力がなくなりました")}
 function coinCenter(e){return LEVEL_Y[e.level||0]-(e.air?55:20)}
 function collectCoin(r,e){
@@ -773,7 +825,7 @@ function resizeField(r){
  r.ctx.setTransform(bw/W,0,0,bh/H,0,0);r.ctx.imageSmoothingEnabled=true;r.ctx.imageSmoothingQuality="high";
  r.displayScale={x:cw/W,y:ch/H};
 }
-function drawField(r,force=false){let ctx=r.ctx;if(!ctx)return;resizeField(r);let t=r.clock,b=bgAt(r),beat=60/r.chart.bpm;scene(ctx,b,t);const goalX=venueX(r,t);if(goalX-VENUE.half<W)drawVenue(ctx,goalX,r.arriving?clamp((r.arrival.progress-.20)/.38,0,1):0);for(let f of r.chart.floors){let x=PLAYER_X+(f.t-t)*SPEED,w=(f.end-f.t)*SPEED,y=LEVEL_Y[f.level];if(x+w<0||x>W)continue;ctx.fillStyle=b.ground;ctx.fillRect(x,y,Math.max(0,w),12);ctx.fillStyle="#f4d6b6";ctx.fillRect(x,y,Math.max(0,w),4);ctx.fillStyle="#a6847b";ctx.fillRect(x,y+9,Math.max(0,w),3)}if(r.arriving){
+function drawField(r,force=false){let ctx=r.ctx;if(!ctx)return;resizeField(r);let t=r.clock,b=bgAt(r),beat=60/r.chart.bpm;scene(ctx,b,t);drawTutorialGaps(ctx,r);updateTutorialGuide(r);const goalX=venueX(r,t);if(goalX-VENUE.half<W)drawVenue(ctx,goalX,r.arriving?clamp((r.arrival.progress-.20)/.38,0,1):0);for(let f of r.chart.floors){let x=PLAYER_X+(f.t-t)*SPEED,w=(f.end-f.t)*SPEED,y=LEVEL_Y[f.level];if(x+w<0||x>W)continue;ctx.fillStyle=b.ground;ctx.fillRect(x,y,Math.max(0,w),12);ctx.fillStyle="#f4d6b6";ctx.fillRect(x,y,Math.max(0,w),4);ctx.fillStyle="#a6847b";ctx.fillRect(x,y+9,Math.max(0,w),3)}if(r.arriving){
  const p=r.arrival.progress,walk=clamp(p/.72,0,1),depth=clamp((p-.72)/.28,0,1),land=clamp(p/.35,0,1),ax=PLAYER_X+(W/2-PLAYER_X)*walk,y=r.arrival.startY+(LEVEL_Y[0]-r.arrival.startY)*land-depth*25;
  const sx=r.displayScale?.x||1,sy=r.displayScale?.y||1,scale=Math.min(sx,sy)*(1-depth*.48),w=116*scale/sx,h=(116*208/192)*scale/sy;
  ctx.save();if(depth>0){ctx.beginPath();ctx.rect(W/2-VENUE.doorHalf,VENUE.doorTop,2*VENUE.doorHalf,VENUE.doorBottom-VENUE.doorTop);ctx.clip();ctx.globalAlpha=1-clamp((depth-.58)/.42,0,1)}
