@@ -455,14 +455,27 @@ function jumpOnlyChart(chart){const result=clone(chart);result.events=result.eve
 function chartFor(s,d){let stored=data.charts[s.id+"_"+d]||window.RUN_CHARTS?.[s.id+"_"+d];return stored?jumpOnlyChart(stored):defaultChart(s,d)}
 function scoreOf(r){let counted=r.events.filter(e=>e.type==="jump").length;if(!counted)return 0;return Math.min(1000000,Math.round((r.perfect+r.good*.5)/counted*1000000))}
 function gameHTML(s,diff){return '<section class="screen gameScreen"><div class="hud"><div class="row spread"><span class="muted">HP</span><div class="progressBar" style="flex:1"><i id="hp" style="width:100%"></i></div><b id="hpVal">100</b></div><div class="row spread"><b id="score" class="score">0000000</b><b id="combo">0 COMBO</b><span id="coins">¥0</span></div><div class="progressBar"><i id="progress" style="background:#e8a9c4;width:0"></i></div><div class="row spread muted"><span>'+esc(s.title)+'</span><span>'+diff+'</span></div></div><div class="gameFrame" id="gameFrame"><canvas id="field" width="'+W+'" height="'+H+'"></canvas><div id="judge" class="judge"></div></div><div class="controls" id="runControls" style="flex-direction:'+(data.settings.flipControls?"row-reverse":"row")+'"><button class="control" id="jump">JUMP</button><button class="control blue" id="pause" aria-label="一時停止">PAUSE</button></div></section>'}
+async function throughBlack(r,change){
+ if(run!==r)return false;
+ const layer=document.createElement("div");layer.className="sceneDissolve";layer.setAttribute("aria-hidden","true");document.body.append(layer);
+ const duration=matchMedia("(prefers-reduced-motion: reduce)").matches?70:240;
+ async function fade(from,to){
+  layer.style.opacity=String(from);
+  if(typeof layer.animate!=="function"){layer.style.opacity=String(to);await new Promise(resolve=>setTimeout(resolve,duration));return}
+  let anim=layer.animate([{opacity:from},{opacity:to}],{duration,easing:"ease-in-out",fill:"forwards"});
+  try{await anim.finished}catch{}layer.style.opacity=String(to);anim.cancel()
+ }
+ try{await fade(0,1);if(run!==r)return false;change();await fade(1,0);return run===r}finally{layer.remove()}
+}
 async function startGame(s,diff,opt={}){
  sync();if(!opt.tutorial&&!opt.test&&data.stamina<10){toast("スタミナ不足");return}
  stopMusic();let chart=opt.chart?jumpOnlyChart(opt.chart):chartFor(s,diff),start=clamp(opt.start||0,0,Math.max(0,chart.duration-.1));
  let r=run={s,diff,chart,opt,clock:start,previous:start,base:performance.now(),anchor:start,paused:true,over:false,finished:false,hp:100,perfect:0,good:0,miss:0,combo:0,maxCombo:0,coins:0,inv:0,py:LEVEL_Y[0],level:0,ground:true,action:"run",actionStart:-999,actionEnd:-999,jumpY:0,startY:LEVEL_Y[0],velocity:0,events:chart.events.map(e=>({...e,done:e.t<start})),bg:data.selectedBG,lastJudge:-999,lastBeat:-1,audioBuffer:null,audioSource:null,audioGain:null,audioEnded:false,charged:false,counting:false,countOverlay:null,resetAudioOnResume:false,lastAudioClock:null,lastAudioWall:0};
  const controller=new AbortController();
- mount("loading",'<section class="screen loadingScreen"><div class="loadingCenter" id="loadStatus" role="status"><canvas id="loadingIdol" width="576" height="624" aria-hidden="true"></canvas><h2>Now loading<span class="loadingDots">...</span></h2></div><button class="small secondary" id="loadCancel">戻る</button></section>');
+ if(!await throughBlack(r,()=>{mount("loading",'<section class="screen loadingScreen"><div class="loadingCenter" id="loadStatus" role="status"><canvas id="loadingIdol" width="576" height="624" aria-hidden="true"></canvas><h2>Now loading<span class="loadingDots">...</span></h2></div><button class="small secondary" id="loadCancel">戻る</button></section>');
  const lc=$("#loadingIdol"),lctx=lc.getContext("2d"),loadStart=performance.now(),loadIdol=data.char;
  function animateLoad(t){if(run!==r||screen!=="loading"||!lc.isConnected)return;lctx.clearRect(0,0,lc.width,lc.height);lctx.imageSmoothingQuality="high";sprite(lctx,loadIdol,"run",0,0,lc.width,lc.height,(t-loadStart)/1000);requestAnimationFrame(animateLoad)}requestAnimationFrame(animateLoad);
+ }))return;
  function leave(){if(run!==r)return;controller.abort();stopRunAudio(r);run=null;if(opt.test)renderEditor();else{songMap();playOfficeBGM(period())}}
  $("#loadCancel").onclick=leave;
  let url="";
@@ -476,8 +489,8 @@ async function startGame(s,diff,opt={}){
       const dur=r.audioBuffer.duration;chart=defaultChart({...s,duration:dur},diff);r.chart=chart;r.events=chart.events.map(e=>({...e,done:e.t<start}));r.s={...s,duration:dur};
    }
    // Only mount the actual playfield after the complete track has been decoded.
-   mount("game",gameHTML(s,diff));r.canvas=$("#field");r.ctx=r.canvas.getContext("2d");$("#jump").onpointerdown=e=>{e.preventDefault();input("jump")};$("#pause").onclick=()=>pauseRun();drawField(r,true);
-   const ov=document.createElement("div");ov.className="overlay";ov.innerHTML='<div class="panel"><button id="readyStart">スタート</button><button class="small secondary" id="loadCancel">戻る</button></div>';$("#gameFrame").append(ov);
+   let ov;
+   if(!await throughBlack(r,()=>{mount("game",gameHTML(s,diff));r.canvas=$("#field");r.ctx=r.canvas.getContext("2d");$("#jump").onpointerdown=e=>{e.preventDefault();input("jump")};$("#pause").onclick=()=>pauseRun();drawField(r,true);ov=document.createElement("div");ov.className="overlay";ov.innerHTML='<div class="panel"><button id="readyStart">スタート</button><button class="small secondary" id="loadCancel">戻る</button></div>';$("#gameFrame").append(ov)}))return;
    $("#loadCancel").onclick=leave;
    $("#readyStart").onclick=async()=>{let b=$("#readyStart");b.disabled=true;try{
        if(!await unlockRunAudio(r)){b.disabled=false;return}
