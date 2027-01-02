@@ -138,3 +138,7 @@ html,body{height:100%;overflow:hidden}
 
 /* Fade completely through black before swapping loading and gameplay screens. */
 .sceneDissolve{position:fixed;inset:0;z-index:10000;background:#000;opacity:0;pointer-events:auto;touch-action:none}
+
+/* The iris-out starts around the entrance only once the idol has passed inside. */
+.arrivalIris{position:fixed;inset:0;z-index:10000;pointer-events:auto;touch-action:none}
+#app[data-screen="result"] #resultBody.awaitingPose{visibility:hidden;pointer-events:none}
